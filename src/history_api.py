@@ -19,6 +19,7 @@ from gold_intl_monitor import CACHE_DIR, _intl_cache_file
 
 HISTORY_CACHE_FILE = os.path.join(CACHE_DIR, "gold_monitor_history.json")
 DEFAULT_HISTORY_DAYS = 7
+INTL_METALS = ["gold", "silver", "platinum"]
 
 
 class HistoryAPIHandler(BaseHTTPRequestHandler):
@@ -33,10 +34,14 @@ class HistoryAPIHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.end_headers()
 
         if path == "/health":
             self.handle_health()
+        elif path == "/api/v1/latest":
+            self.handle_latest()
         elif path.startswith("/api/v1/history/"):
             metal = path.split("/")[-1]
             days = int(query.get("days", [DEFAULT_HISTORY_DAYS])[0])
@@ -68,7 +73,7 @@ class HistoryAPIHandler(BaseHTTPRequestHandler):
             sources["esun_bank"] = "unreachable"
 
         # 檢查 Yahoo Finance - 檢查國際金屬快取
-        intl_count = sum(1 for m in ["gold", "silver", "platinum"] if os.path.exists(_intl_cache_file(m)))
+        intl_count = sum(1 for m in INTL_METALS if os.path.exists(_intl_cache_file(m)))
         if intl_count > 0:
             sources["yahoo_finance"] = f"ok ({intl_count}/3 metals cached)"
         else:
@@ -77,6 +82,7 @@ class HistoryAPIHandler(BaseHTTPRequestHandler):
         response = {
             "status": "ok",
             "sources": sources,
+            "metals": self.get_metals_health(),
             "timestamp": datetime.now().isoformat()
         }
         self.wfile.write(json.dumps(response, ensure_ascii=False).encode("utf-8"))
@@ -101,6 +107,70 @@ class HistoryAPIHandler(BaseHTTPRequestHandler):
             "data": history
         }
         self.wfile.write(json.dumps(response, ensure_ascii=False).encode("utf-8"))
+
+    def handle_latest(self):
+        """即時價格 + 相對基準變動"""
+        data = self.get_latest()
+        self.wfile.write(json.dumps(data, ensure_ascii=False).encode("utf-8"))
+
+    def get_latest(self) -> Dict:
+        """組裝四個監控物件的最新價格與相對基準變動"""
+        result: Dict[str, Any] = {"gold_local": self._local_latest()}
+        for m in INTL_METALS:
+            result[f"{m}_intl"] = self._intl_latest(m)
+        result["timestamp"] = datetime.now().isoformat()
+        return result
+
+    def _local_latest(self) -> Optional[Dict]:
+        if not os.path.exists(LOCAL_CACHE_FILE):
+            return None
+        cache = _load_json_cache(LOCAL_CACHE_FILE)
+        if not cache:
+            return None
+        price = cache.get("price") or cache.get("now")
+        if not price:
+            return None
+        updated_at = cache.get("updated_at")
+        buy = price.get("buy")
+        sell = price.get("sell")
+        entry = {
+            "buy": buy,
+            "sell": sell,
+            "source": price.get("source"),
+            "timestamp": updated_at,
+            "updated_at": updated_at,
+        }
+        base_buy = price.get("baseline_buy")
+        base_sell = price.get("baseline_sell")
+        if buy is not None and base_buy is not None:
+            entry["change_buy"] = round(buy - base_buy, 2)
+            entry["change_buy_pct"] = round((buy - base_buy) / base_buy * 100, 2) if base_buy else None
+        if sell is not None and base_sell is not None:
+            entry["change_sell"] = round(sell - base_sell, 2)
+            entry["change_sell_pct"] = round((sell - base_sell) / base_sell * 100, 2) if base_sell else None
+        return entry
+
+    def _intl_latest(self, metal_key: str) -> Optional[Dict]:
+        cf = _intl_cache_file(metal_key)
+        if not os.path.exists(cf):
+            return None
+        cache = _load_json_cache(cf)
+        if not cache:
+            return None
+        price = cache.get("price")
+        updated_at = cache.get("updated_at")
+        entry = {
+            "price": price,
+            "fx_rate": cache.get("fx_rate"),
+            "source": cache.get("source"),
+            "timestamp": updated_at,
+            "updated_at": updated_at,
+        }
+        base = cache.get("baseline_price")
+        if price is not None and base is not None:
+            entry["change"] = round(price - base, 2)
+            entry["change_pct"] = round((price - base) / base * 100, 2) if base else None
+        return entry
 
     def get_local_history(self, cutoff: datetime) -> List[Dict]:
         """Get gold_local price history from cache"""
@@ -171,6 +241,31 @@ class HistoryAPIHandler(BaseHTTPRequestHandler):
 
         return history
 
+    def get_metals_health(self) -> Dict:
+        """各金屬最後更新時間與年齡（秒）"""
+        metals: Dict[str, Any] = {"gold_local": self._cache_meta(LOCAL_CACHE_FILE)}
+        for m in INTL_METALS:
+            metals[f"{m}_intl"] = self._cache_meta(_intl_cache_file(m))
+        return metals
+
+    def _cache_meta(self, path: str) -> Optional[Dict]:
+        if not os.path.exists(path):
+            return None
+        c = _load_json_cache(path)
+        if not c:
+            return None
+        ua = c.get("updated_at")
+        return {"last_update": ua, "age_seconds": self._metal_age(ua)}
+
+    def _metal_age(self, updated_at: Optional[str]) -> Optional[int]:
+        if not updated_at:
+            return None
+        try:
+            ts = datetime.fromisoformat(updated_at)
+            return int((datetime.now() - ts).total_seconds())
+        except Exception:
+            return None
+
     def log_message(self, format, *args):
         """Suppress default log messages"""
         pass
@@ -182,6 +277,7 @@ def run_server(host: str = "0.0.0.0", port: int = 8080):
     print(f"History API server running on http://{host}:{port}")
     print(f"Endpoints:")
     print(f"  GET /health")
+    print(f"  GET /api/v1/latest")
     print(f"  GET /api/v1/history/gold_local?days=7")
     print(f"  GET /api/v1/history/gold_intl?days=7")
     print(f"  GET /api/v1/history/silver_intl?days=7")
