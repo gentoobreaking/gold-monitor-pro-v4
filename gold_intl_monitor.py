@@ -140,6 +140,11 @@ class AlertManager:
             return False
 
     def send_alert(self, monitor_id: str, alert_type: str, message: str):
+        print(f"\n{'='*50}")
+        print(f"🔔 ALERT [{monitor_id}] {alert_type}")
+        print(f"{'='*50}")
+        print(message)
+        print(f"{'='*50}\n")
         if self.config.is_channel_enabled("telegram"):
             self.send_telegram(message)
 
@@ -241,7 +246,7 @@ class GoldIntlMonitor:
         url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1h&range=1d"
         try:
             req = urllib.request.Request(url, headers={
-                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
             })
             resp = urllib.request.urlopen(req, timeout=10)
             data = json.loads(resp.read().decode("utf-8"))
@@ -256,7 +261,12 @@ class GoldIntlMonitor:
             print(f"  ❌ {metal} 歷史價格取得失敗: {e}")
             return None
 
-    # ── 變動監控 ─────────────────────────────────────────────────────────
+    
+    def _fetch_previous_hour(self, metal: str) -> Optional[float]:
+        """fetch_intl_previous_price 的別名（向後相容）"""
+        return self.fetch_intl_previous_price(metal)
+
+# ── 變動監控 ─────────────────────────────────────────────────────────
 
     def check_all(self) -> List[str]:
         alerts = []
@@ -266,7 +276,7 @@ class GoldIntlMonitor:
                 alerts.append(result)
         return alerts
 
-    def check(self, metal: str) -> Optional[str]:
+    def check(self, metal: str = "gold") -> Optional[str]:
         """檢查單一金屬國際報價變動
 
         邏輯：
@@ -297,7 +307,7 @@ class GoldIntlMonitor:
                 print(f"  📋 使用快取基準：${prev_price}")
         else:
             # 快取太舊 → 從網路抓前一小時收盤
-            prev_price = self.fetch_intl_previous_price(metal)
+            prev_price = self._fetch_previous_hour(metal)
             if prev_price:
                 print(f"  📋 使用前一小時收盤：${prev_price}")
 
@@ -346,7 +356,7 @@ class GoldIntlMonitor:
         self.alert.send_alert(f"{metal}_intl", "基準取得失敗", message)
         print(f"  ⚠️ 基準取得失敗，已發 alert")
         self._save_cache(metal, price)
-        return None
+        return f"{metal}_intl: 基準取得失敗"
 
     # ── 快取 ─────────────────────────────────────────────────────────────
 

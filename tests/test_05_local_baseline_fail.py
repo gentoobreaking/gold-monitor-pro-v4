@@ -35,11 +35,11 @@ def main():
     import gold_local_monitor
     original_fetch_all = gold_local_monitor.GoldLocalMonitor.fetch_gold_local_all
     
-    def fake_fetch_all():
+    def fake_fetch_all(self):
         return [{"time": "15:24", "buy": 4652, "sell": 4703}]
     
     # Mock _fetch_prev_business_day 返回 None（抓不到）
-    def fake_prev_day():
+    def fake_prev_day(self):
         return None
     
     gold_local_monitor.GoldLocalMonitor.fetch_gold_local_all = fake_fetch_all

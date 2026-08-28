@@ -31,13 +31,14 @@ def main():
     original_fetch = gold_intl_monitor.GoldIntlMonitor.fetch_intl_price
     
     def fake_fetch(self, metal):
-        class FakePrice:
-            metal = metal
-            price = 4630.0
-            fx_rate = 31.6
-            source = "alpha_vantage"  # 模擬 AV fallback
-            timestamp = "2026-05-01T00:00:00"
-        return FakePrice()
+        from types import SimpleNamespace
+        return SimpleNamespace(
+            metal=metal,
+            price=4630.0,
+            fx_rate=31.6,
+            source="alpha_vantage",  # 模擬 AV fallback
+            timestamp="2026-05-01T00:00:00"
+        )
     
     gold_intl_monitor.GoldIntlMonitor.fetch_intl_price = fake_fetch
     print("Mock: fetch_intl_price 返回 alpha_vantage source")

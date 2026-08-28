@@ -34,14 +34,15 @@ def main():
     # Mock fetch_intl_price 返回有效報價
     original_fetch = gold_intl_monitor.GoldIntlMonitor.fetch_intl_price
     
+    from types import SimpleNamespace
     def fake_fetch(self, metal):
-        class FakePrice:
-            metal = metal
-            price = 4630.0
-            fx_rate = 31.6
-            source = "mock"
-            timestamp = "2026-05-01T00:00:00"
-        return FakePrice()
+        return SimpleNamespace(
+            metal=metal,
+            price=4630.0,
+            fx_rate=31.6,
+            source="mock",
+            timestamp="2026-05-01T00:00:00"
+        )
     
     # Mock _fetch_previous_hour 返回 None
     original_prev = gold_intl_monitor.GoldIntlMonitor._fetch_previous_hour

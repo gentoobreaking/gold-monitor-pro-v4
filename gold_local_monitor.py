@@ -137,6 +137,11 @@ class AlertManager:
             return False
 
     def send_alert(self, monitor_id: str, alert_type: str, message: str):
+        print(f"\n{'='*50}")
+        print(f"🔔 ALERT [{monitor_id}] {alert_type}")
+        print(f"{'='*50}")
+        print(message)
+        print(f"{'='*50}\n")
         if self.config.is_channel_enabled("telegram"):
             self.send_telegram(message)
 
@@ -187,32 +192,87 @@ def _cleanup_old_cache(path: str, max_days: int = CACHE_MAX_DAYS):
 # 玉山銀行黃金存摺（直接內嵌）
 # ══════════════════════════════════════════════════════════════════════════
 
+def _fetch_via_jina_reader(url: str) -> str:
+    """透過 Jina Reader bypass Cloudflare 取得頁面 HTML/markdown"""
+    jina_url = f"https://r.jina.ai/{url}"
+    req = urllib.request.Request(jina_url, headers={
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+    })
+    resp = urllib.request.urlopen(req, timeout=30)
+    return resp.read().decode("utf-8")
+
+
 def fetch_esun_gold_price() -> Optional[Dict]:
+    """從玉山銀行抓取黃金存摺價格（TWD/gram）"""
     url = "https://wealth.esunbank.com/zh-tw/gold/price/current-price"
+    html = ""
+
+    # 1. 嘗試 urllib 抓取
     try:
         req = urllib.request.Request(url, headers={
-            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7",
         })
         resp = urllib.request.urlopen(req, timeout=15)
         html = resp.read().decode("utf-8")
     except Exception as e:
         print(f"  ❌ 玉山銀行抓取失敗: {e}")
-        return None
-    tables = re.findall(r'<table[^>]*>(.*?)</table>', html, re.DOTALL)
-    for table in tables:
-        rows = re.findall(r'<tr[^>]*>(.*?)</tr>', table, re.DOTALL)
-        for row in rows:
-            cells = re.findall(r'<t[dh][^>]*>(.*?)</t[dh]>', row, re.DOTALL)
-            clean = [re.sub(r'<[^>]+>', '', c).strip() for c in cells]
-            if len(clean) >= 3 and '公克' in clean[0]:
-                try:
-                    return {
-                        "buy_price": int(clean[1].replace(",", "")),
-                        "sell_price": int(clean[2].replace(",", "")),
-                        "source": "esun"
-                    }
-                except (ValueError, IndexError):
-                    continue
+
+    # 2. 若無有效 HTML，嘗試 Jina Reader bypass
+    if not html or "玉山銀行" not in html:
+        try:
+            html = _fetch_via_jina_reader(url)
+        except Exception as e:
+            print(f"  ❌ Jina Reader 玉山銀行也失敗: {e}")
+            return None
+
+    # 3. 解析價格 — 優先從 JSON-LD 結構化資料中提取 TWD/gram 價格
+    # 格式: {"name":"黃金牌價-新臺幣-買進-1公克","price":"4655","priceCurrency":"TWD"}
+    twd_buy = re.findall(
+        r'"name":"[^"]*新臺幣[^"]*買進[^"]*","price":"([\d,]+)","priceCurrency":"TWD"',
+        html
+    )
+    twd_sell = re.findall(
+        r'"name":"[^"]*新臺幣[^"]*賣出[^"]*","price":"([\d,]+)","priceCurrency":"TWD"',
+        html
+    )
+
+    if twd_buy and twd_sell:
+        return {
+            "buy_price": int(twd_buy[-1].replace(",", "")),
+            "sell_price": int(twd_sell[-1].replace(",", "")),
+            "source": "esun"
+        }
+
+    # 4. 備用：從 HTML span 結構提取（goldCard-label + goldCard-value）
+    # TWD 價格為整數，USD 價格有小數 — 取最後一組（TWD）
+    span_pattern = r'goldCard-label[^>]*>(.+?)<.*?goldCard-value[^>]*>(.+?)<'
+    span_matches = re.findall(span_pattern, html, re.DOTALL)
+    
+    last_buy = None
+    last_sell = None
+    for label, value in span_matches:
+        clean_label = re.sub(r'<[^>]+>', '', label).strip()
+        clean_value = re.sub(r'<[^>]+>', '', value).strip()
+        try:
+            val = float(clean_value.replace(",", ""))
+            if val == int(val):  # 整數 = TWD 價格
+                if '買進' in clean_label:
+                    last_buy = int(val)
+                elif '賣出' in clean_label:
+                    last_sell = int(val)
+        except ValueError:
+            pass
+
+    if last_buy is not None and last_sell is not None:
+        return {
+            "buy_price": last_buy,
+            "sell_price": last_sell,
+            "source": "esun"
+        }
+
+    print("  ❌ 玉山銀行價格解析失敗")
     return None
 
 
@@ -226,7 +286,11 @@ class GoldLocalMonitor:
     def __init__(self):
         self.config = ConfigManager()
         self.alert = AlertManager(self.config)
-        self.bot_adapter = BOTAdapter()
+        try:
+            self.bot_adapter = BOTAdapter()
+        except Exception as e:
+            print(f"  ⚠️ BOTAdapter 初始化失敗: {e}", file=sys.stderr)
+            self.bot_adapter = None
 
     # ── 資料抓取 ─────────────────────────────────────────────────────────
 
@@ -242,13 +306,33 @@ class GoldLocalMonitor:
             url = f"{BOT_BASE_URL}/day/TWD"
         try:
             req = urllib.request.Request(url, headers={
-                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
             })
             resp = urllib.request.urlopen(req, timeout=15)
             html = resp.read().decode("utf-8")
         except Exception as e:
             print(f"  ❌ 台銀 day page 抓取失敗 ({target_date or 'latest'}): {e}", file=sys.stderr)
             return []
+
+        # 檢查是否被 Cloudflare 擋住
+        if "Challenge Validation" in html or len(html) < 500:
+            print(f"  ⚠️ 台銀 day page 被 Cloudflare 擋住（{target_date or 'latest'}），嘗試 Jina Reader bypass")
+            url = f"{BOT_BASE_URL}/day/TWD" if not target_date else f"{BOT_BASE_URL}/{target_date}/TWD"
+            try:
+                html = _fetch_via_jina_reader(url)
+            except Exception as e:
+                print(f"  ❌ Jina Reader 也失敗: {e}", file=sys.stderr)
+                return self._fetch_esun_as_rows(target_date)
+
+            # 解析 Jina Reader 的 markdown table
+            pattern = r'\| (\d{2}:\d{2}) \| [^|]+ \| [^|]+ \| ([\d,]+) \| ([\d,]+) \|'
+            matches = re.findall(pattern, html)
+            if matches:
+                return [
+                    {"time": t, "buy": int(b.replace(",", "")), "sell": int(s.replace(",", ""))}
+                    for t, b, s in matches
+                ]
+            return self._fetch_esun_as_rows(target_date)
 
         pattern = (
             r'<td class="text-center">(\d{2}:\d{2})</td>\s*'
@@ -263,7 +347,23 @@ class GoldLocalMonitor:
             for t, b, s in matches
         ]
 
-    def fetch_prev_business_day_close(self) -> Optional[Dict]:
+    def fetch_gold_local_all(self, target_date: str = "") -> List[Dict]:
+        """fetch_day_page_rows 的別名（向後相容）"""
+        return self.fetch_day_page_rows(target_date)
+
+    def _fetch_esun_as_rows(self, target_date: str = "") -> List[Dict]:
+        """當台銀無法取得時，用玉山銀行填補單筆資料"""
+        esun_result = fetch_esun_gold_price()
+        if not esun_result:
+            return []
+        now = datetime.now().strftime("%H:%M")
+        return [{
+            "time": now,
+            "buy": esun_result["buy_price"],
+            "sell": esun_result["sell_price"],
+        }]
+
+    def _fetch_prev_business_day(self) -> Optional[Dict]:
         """抓取前一營業日的最後一筆收盤價
 
         從今天往前推，最多試 5 天（處理連假）
@@ -319,7 +419,7 @@ class GoldLocalMonitor:
           4. 比對，>= 閾值 → 交叉驗證 → alert
           5. 寫入快取
         """
-        rows = self.fetch_day_page_rows()
+        rows = self.fetch_gold_local_all()
         if not rows:
             print("  ❌ 台銀黃金存摺資料取得失敗")
             return None
@@ -345,7 +445,7 @@ class GoldLocalMonitor:
                 print(f"  📋 使用日內前一筆：sell={prev_row['sell']} ({prev_row['time']})")
             else:
                 # 只有 1 row → 抓前一營業日
-                prev_row = self.fetch_prev_business_day_close()
+                prev_row = self._fetch_prev_business_day()
 
         if prev_row is None:
             message = (
@@ -359,7 +459,7 @@ class GoldLocalMonitor:
             self.alert.send_alert("gold_local", "基準取得失敗", message)
             print(f"  ⚠️ 基準取得失敗，已發 alert")
             self._save_cache(now_row)
-            return None
+            return "gold_local: 基準取得失敗"
 
         # 比對
         change = abs(now_row["sell"] - prev_row["sell"])

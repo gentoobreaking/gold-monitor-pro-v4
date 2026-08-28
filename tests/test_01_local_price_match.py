@@ -20,21 +20,17 @@ import urllib.request
 from gold_local_monitor import GoldLocalMonitor
 
 def fetch_official_price():
-    """從台銀官網抓取最後一筆價格"""
-    url = "https://rate.bot.com.tw/gold/chart/day/TWD"
-    req = urllib.request.Request(url, headers={
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"
+    """從台銀官網抓取最後一筆價格（經 Jina Reader bypass Cloudflare）"""
+    import urllib.parse
+    jina_url = "https://r.jina.ai/https://rate.bot.com.tw/gold/chart/day/TWD"
+    req = urllib.request.Request(jina_url, headers={
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
     })
-    resp = urllib.request.urlopen(req, timeout=15)
+    resp = urllib.request.urlopen(req, timeout=30)
     html = resp.read().decode("utf-8")
-    
-    pattern = (
-        r'<td class="text-center">(\d{2}:\d{2})</td>\s*'
-        r'<td class="text-center hidden-phone">[^<]*</td>\s*'
-        r'<td class="text-center hidden-phone">[^<]*</td>\s*'
-        r'<td class="text-right">([\d,]+)</td>\s*'
-        r'<td class="text-right">([\d,]+)</td>'
-    )
+
+    # Jina Reader 回傳 markdown table
+    pattern = r'\| (\d{2}:\d{2}) \| [^|]+ \| [^|]+ \| ([\d,]+) \| ([\d,]+) \|'
     matches = re.findall(pattern, html)
     if matches:
         last = matches[-1]

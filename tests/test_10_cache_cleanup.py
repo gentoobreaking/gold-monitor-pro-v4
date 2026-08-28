@@ -51,7 +51,7 @@ def main():
     
     # 執行 _cleanup_old_cache
     from gold_intl_monitor import _cleanup_old_cache
-    deleted = _cleanup_old_cache(CACHE_DIR, max_days=7)
+    deleted = _cleanup_old_cache(TEST_CACHE, max_days=7)
     
     # 驗證
     exists = os.path.exists(TEST_CACHE)
