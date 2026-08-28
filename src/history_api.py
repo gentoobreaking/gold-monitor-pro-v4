@@ -52,14 +52,27 @@ class HistoryAPIHandler(BaseHTTPRequestHandler):
             "yahoo_finance": "unknown",
         }
 
-        # 簡單檢查快取是否存在
+        # 檢查台銀本地快取
         if os.path.exists(LOCAL_CACHE_FILE):
             sources["taiwan_bank"] = "ok"
-        if os.path.exists(HISTORY_CACHE_FILE):
-            sources["esun_bank"] = "ok"  # 用 history cache 代表 esun
-        # 檢查國際金屬快取
-        intl_ok = any(os.path.exists(_intl_cache_file(m)) for m in ["gold", "silver", "platinum"])
-        sources["yahoo_finance"] = "ok" if intl_ok else "unknown"
+
+        # 檢查玉山銀行 - 嘗試快速連線測試
+        try:
+            req = urllib.request.Request(
+                "https://wealth.esunbank.com/zh-tw/gold/price/current-price",
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+            )
+            urllib.request.urlopen(req, timeout=5)
+            sources["esun_bank"] = "ok"
+        except Exception:
+            sources["esun_bank"] = "unreachable"
+
+        # 檢查 Yahoo Finance - 檢查國際金屬快取
+        intl_count = sum(1 for m in ["gold", "silver", "platinum"] if os.path.exists(_intl_cache_file(m)))
+        if intl_count > 0:
+            sources["yahoo_finance"] = f"ok ({intl_count}/3 metals cached)"
+        else:
+            sources["yahoo_finance"] = "no cache"
 
         response = {
             "status": "ok",

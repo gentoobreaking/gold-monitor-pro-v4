@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import json
 
 CACHE_DIR = "/tmp"
-CONFIG_FILE = os.path.expanduser("~/.qclaw/gold_monitor_pro_config.json")
+CONFIG_FILE = os.path.expanduser("~/.gold_monitor_pro_config.json")
 
 def main():
     print("=== 測試 07：gold_intl alert 觸發 ===\n")

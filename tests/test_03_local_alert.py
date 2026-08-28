@@ -26,7 +26,7 @@ from pathlib import Path
 
 CACHE_DIR = "/tmp"
 LOCAL_CACHE_FILE = os.path.join(CACHE_DIR, "gold_monitor_local_baseline.json")
-CONFIG_FILE = os.path.expanduser("~/.qclaw/gold_monitor_pro_config.json")
+CONFIG_FILE = os.path.expanduser("~/.gold_monitor_pro_config.json")
 
 def main():
     print("=== 測試 03：gold_local alert 觸發 ===\n")

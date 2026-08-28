@@ -34,7 +34,7 @@ from yahoo_finance_adapter import YahooFinanceAdapter
 
 # ── 配置路徑 ──────────────────────────────────────────────────────────────
 
-CONFIG_FILE = os.path.expanduser("~/.qclaw/gold_monitor_pro_config.json")
+CONFIG_FILE = os.path.expanduser("~/.gold_monitor_pro_config.json")
 CACHE_DIR = "/tmp"
 CACHE_MAX_DAYS = 7
 INTL_CACHE_TTL_MINUTES = 60  # 快取在 60 分鐘內視為有效
