@@ -18,7 +18,7 @@ import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from gold_local_monitor import GoldLocalMonitor
+from src.gold_local_monitor import GoldLocalMonitor
 from datetime import date
 
 CACHE_DIR = "/tmp"
@@ -32,7 +32,7 @@ def main():
         os.remove(LOCAL_CACHE_FILE)
     
     # Mock fetch_gold_local_all 只返回 1 row
-    import gold_local_monitor
+    import src.gold_local_monitor as gold_local_monitor
     original_fetch_all = gold_local_monitor.GoldLocalMonitor.fetch_gold_local_all
     
     def fake_fetch_all(self):

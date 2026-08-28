@@ -19,7 +19,7 @@ import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from gold_local_monitor import GoldLocalMonitor
+from src.gold_local_monitor import GoldLocalMonitor
 
 def main():
     print("=== 測試 04：交叉驗證失敗 ===\n")
@@ -28,7 +28,7 @@ def main():
     now_row = {"buy": 4652, "sell": 4703, "time": "15:24"}
     
     # 臨時修改 fetch_esun_gold_price 返回假資料（玉山高 10 元）
-    import gold_local_monitor
+    import src.gold_local_monitor as gold_local_monitor
     original_fetch = gold_local_monitor.fetch_esun_gold_price
     
     def fake_esun():

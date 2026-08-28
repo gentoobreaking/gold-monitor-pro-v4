@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import re
 import urllib.request
-from gold_local_monitor import GoldLocalMonitor
+from src.gold_local_monitor import GoldLocalMonitor
 
 def fetch_official_price():
     """從台銀官網抓取最後一筆價格（經 Jina Reader bypass Cloudflare）"""

@@ -18,8 +18,8 @@ import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import gold_intl_monitor
-from gold_intl_monitor import GoldIntlMonitor
+import src.gold_intl_monitor as gold_intl_monitor
+from src.gold_intl_monitor import GoldIntlMonitor
 
 CACHE_DIR = "/tmp"
 

@@ -15,7 +15,7 @@ import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from gold_local_monitor import GoldLocalMonitor
+from src.gold_local_monitor import GoldLocalMonitor
 
 def main():
     print("=== 測試 02：交叉驗證正常 ===\n")

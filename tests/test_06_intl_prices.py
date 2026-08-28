@@ -15,7 +15,7 @@ import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from gold_intl_monitor import GoldIntlMonitor
+from src.gold_intl_monitor import GoldIntlMonitor
 
 def main():
     print("=== 測試 06：國際報價 ===\n")

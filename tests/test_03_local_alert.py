@@ -49,7 +49,7 @@ def main():
     
     try:
         # 3. 執行 check
-        from gold_local_monitor import GoldLocalMonitor
+        from src.gold_local_monitor import GoldLocalMonitor
         monitor = GoldLocalMonitor()
         result = monitor.check()
         

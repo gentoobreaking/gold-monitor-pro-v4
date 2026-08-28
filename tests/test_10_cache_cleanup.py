@@ -50,7 +50,7 @@ def main():
     print(f"快取 mtime: {datetime.fromtimestamp(mtime)}, {days_ago:.1f} 天前")
     
     # 執行 _cleanup_old_cache
-    from gold_intl_monitor import _cleanup_old_cache
+    from src.gold_intl_monitor import _cleanup_old_cache
     deleted = _cleanup_old_cache(TEST_CACHE, max_days=7)
     
     # 驗證

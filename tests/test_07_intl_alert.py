@@ -48,7 +48,7 @@ def main():
     print(f"gold_intl 閾值: {original} → 0.01")
     
     try:
-        from gold_intl_monitor import GoldIntlMonitor
+        from src.gold_intl_monitor import GoldIntlMonitor
         monitor = GoldIntlMonitor()
         result = monitor.check()
         

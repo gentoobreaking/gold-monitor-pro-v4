@@ -22,7 +22,7 @@ import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import gold_intl_monitor
+import src.gold_intl_monitor as gold_intl_monitor
 
 def main():
     print("=== 測試 09：Yahoo → Alpha Vantage fallback ===\n")
@@ -44,7 +44,7 @@ def main():
     print("Mock: fetch_intl_price 返回 alpha_vantage source")
     
     try:
-        from gold_intl_monitor import GoldIntlMonitor
+        from src.gold_intl_monitor import GoldIntlMonitor
         monitor = GoldIntlMonitor()
         price = monitor.fetch_intl_price("gold")
         
