@@ -66,7 +66,11 @@ class LocalGoldPrice:
 class ConfigManager:
     DEFAULT_CONFIG = {
         "thresholds": {"gold_local": 30},
-        "channels": {"telegram": {"enabled": True, "bot_token": "", "chat_id": ""}}
+        "channels": {
+            "telegram": {"enabled": False, "bot_token": "", "chat_id": ""},
+            "discord": {"enabled": False, "webhook_url": ""},
+            "email": {"enabled": False, "smtp_host": "", "smtp_port": 587, "username": "", "password": "", "from": "", "to": ""}
+        }
     }
 
     def __init__(self):
@@ -136,15 +140,79 @@ class AlertManager:
             print(f"❌ Telegram 發送失敗: {e}", file=sys.stderr)
             return False
 
+    def send_discord(self, message: str) -> bool:
+        """發送 Discord webhook 通知"""
+        if not self.config.is_channel_enabled("discord"):
+            return False
+        webhook_url = os.environ.get("DISCORD_WEBHOOK_URL", "")
+        if not webhook_url:
+            webhook_url = self.config.config["channels"]["discord"].get("webhook_url", "")
+        if not webhook_url:
+            print("❌ Discord webhook URL 未設定", file=sys.stderr)
+            return False
+        try:
+            # 移除 HTML 標籤，Discord 使用 markdown
+            clean_msg = message.replace("<b>", "**").replace("</b>", "**").replace("<br>", "\n").replace("\n\n", "\n")
+            data = json.dumps({"content": clean_msg}).encode()
+            req = urllib.request.Request(webhook_url, data=data, headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(req)
+            return True
+        except Exception as e:
+            print(f"❌ Discord 發送失敗: {e}", file=sys.stderr)
+            return False
+
+    def send_email(self, subject: str, message: str) -> bool:
+        """發送 Email 通知"""
+        if not self.config.is_channel_enabled("email"):
+            return False
+        email_cfg = self.config.config["channels"]["email"]
+        smtp_host = os.environ.get("SMTP_HOST", email_cfg.get("smtp_host", ""))
+        smtp_port = int(os.environ.get("SMTP_PORT", email_cfg.get("smtp_port", 587)))
+        username = os.environ.get("SMTP_USERNAME", email_cfg.get("username", ""))
+        password = os.environ.get("SMTP_PASSWORD", email_cfg.get("password", ""))
+        from_addr = os.environ.get("EMAIL_FROM", email_cfg.get("from", ""))
+        to_addr = os.environ.get("EMAIL_TO", email_cfg.get("to", ""))
+
+        if not all([smtp_host, username, password, from_addr, to_addr]):
+            print("❌ Email 配置不完整", file=sys.stderr)
+            return False
+
+        try:
+            import smtplib
+            from email.mime.text import MIMEText
+            from email.mime.multipart import MIMEMultipart
+
+            msg = MIMEMultipart()
+            msg["From"] = from_addr
+            msg["To"] = to_addr
+            msg["Subject"] = subject
+            # 移除 HTML 標籤轉為純文字
+            clean_msg = message.replace("<b>", "").replace("</b>", "").replace("<br>", "\n").replace("\n\n", "\n")
+            msg.attach(MIMEText(clean_msg, "plain", "utf-8"))
+
+            with smtplib.SMTP(smtp_host, smtp_port) as server:
+                server.starttls()
+                server.login(username, password)
+                server.send_message(msg)
+            return True
+        except Exception as e:
+            print(f"❌ Email 發送失敗: {e}", file=sys.stderr)
+            return False
+
     def send_alert(self, monitor_id: str, alert_type: str, message: str):
         print(f"\n{'='*50}")
         print(f"🔔 ALERT [{monitor_id}] {alert_type}")
         print(f"{'='*50}")
         print(message)
         print(f"{'='*50}\n")
+
+        # 嘗試各啟用的 channel，單一失敗不影響其他
         if self.config.is_channel_enabled("telegram"):
             self.send_telegram(message)
-
+        if self.config.is_channel_enabled("discord"):
+            self.send_discord(message)
+        if self.config.is_channel_enabled("email"):
+            self.send_email(f"[Gold Monitor] {monitor_id}: {alert_type}", message)
 
 # ══════════════════════════════════════════════════════════════════════════
 # 快取工具
@@ -407,7 +475,7 @@ class GoldLocalMonitor:
 
     # ── 變動監控 ─────────────────────────────────────────────────────────
 
-    def check(self) -> Optional[str]:
+    def check(self, log_format: str = "text") -> Optional[str]:
         """檢查黃金存摺價格變動
 
         邏輯：
@@ -421,13 +489,36 @@ class GoldLocalMonitor:
         """
         rows = self.fetch_gold_local_all()
         if not rows:
-            print("  ❌ 台銀黃金存摺資料取得失敗")
+            if log_format == "json":
+                print(json.dumps({
+                    "timestamp": datetime.now().isoformat(),
+                    "metal": "gold_local",
+                    "source": "taiwan_bank",
+                    "error": "failed to fetch data",
+                    "alert": False
+                }, ensure_ascii=False))
+            else:
+                print("  ❌ 台銀黃金存摺資料取得失敗")
             return None
 
         threshold = self.config.get_threshold("gold_local")
         now_row = rows[-1]
-        print(f"  📊 台銀黃金存摺：sell={now_row['sell']} buy={now_row['buy']} ({now_row['time']})")
-        print(f"     日內共 {len(rows)} 筆報價")
+
+        if log_format == "json":
+            print(json.dumps({
+                "timestamp": datetime.now().isoformat(),
+                "metal": "gold_local",
+                "source": "taiwan_bank",
+                "buy": now_row['buy'],
+                "sell": now_row['sell'],
+                "time": now_row['time'],
+                "rows_count": len(rows),
+                "threshold": threshold,
+                "alert": False
+            }, ensure_ascii=False))
+        else:
+            print(f"  📊 台銀黃金存摺：sell={now_row['sell']} buy={now_row['buy']} ({now_row['time']})")
+            print(f"     日內共 {len(rows)} 筆報價")
 
         # 決定 previous
         prev_row = None
@@ -436,28 +527,46 @@ class GoldLocalMonitor:
         if cache and _is_cache_fresh(cache, LOCAL_CACHE_TTL_MINUTES):
             # 快取新鮮 → 用快取
             prev_row = cache.get("now")
-            if prev_row:
+            if prev_row and log_format != "json":
                 print(f"  📋 使用快取基準：sell={prev_row['sell']} ({prev_row.get('time', 'N/A')})")
         else:
             # 快取太舊或無快取 → 重新抓 previous
             if len(rows) >= 2:
                 prev_row = rows[-2]
-                print(f"  📋 使用日內前一筆：sell={prev_row['sell']} ({prev_row['time']})")
+                if log_format != "json":
+                    print(f"  📋 使用日內前一筆：sell={prev_row['sell']} ({prev_row['time']})")
             else:
                 # 只有 1 row → 抓前一營業日
                 prev_row = self._fetch_prev_business_day()
 
         if prev_row is None:
-            message = (
-                f"⚠️ <b>Gold Monitor Pro - 📊台銀黃金存摺 基準取得失敗</b>\n\n"
-                f"快取及前一營業日都無法取得基準價格。\n\n"
-                f"• 快取狀態：{'太舊（非今日近10分鐘）' if cache else '不存在'}\n"
-                f"• day page rows：{len(rows)} 筆（需 >= 2 才能取前一筆）\n"
-                f"• 前一營業日：抓取失敗\n\n"
-                f"⏰ 時間：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
-            )
-            self.alert.send_alert("gold_local", "基準取得失敗", message)
-            print(f"  ⚠️ 基準取得失敗，已發 alert")
+            if log_format == "json":
+                print(json.dumps({
+                    "timestamp": datetime.now().isoformat(),
+                    "metal": "gold_local",
+                    "source": "taiwan_bank",
+                    "buy": now_row['buy'],
+                    "sell": now_row['sell'],
+                    "time": now_row['time'],
+                    "threshold": threshold,
+                    "change": None,
+                    "alert": True,
+                    "alert_type": "baseline_failed",
+                    "cache_status": "stale" if cache else "missing",
+                    "rows_count": len(rows),
+                    "prev_business_day": "failed"
+                }, ensure_ascii=False))
+            else:
+                message = (
+                    f"⚠️ <b>Gold Monitor Pro - 📊台銀黃金存摺 基準取得失敗</b>\n\n"
+                    f"快取及前一營業日都無法取得基準價格。\n\n"
+                    f"• 快取狀態：{'太舊（非今日近10分鐘）' if cache else '不存在'}\n"
+                    f"• day page rows：{len(rows)} 筆（需 >= 2 才能取前一筆）\n"
+                    f"• 前一營業日：抓取失敗\n\n"
+                    f"⏰ 時間：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+                )
+                self.alert.send_alert("gold_local", "基準取得失敗", message)
+                print(f"  ⚠️ 基準取得失敗，已發 alert")
             self._save_cache(now_row)
             return "gold_local: 基準取得失敗"
 
@@ -471,24 +580,61 @@ class GoldLocalMonitor:
                 self._save_cache(now_row)
                 return None
 
-            message = (
-                f"🔔 <b>Gold Monitor Pro - 📊台銀黃金存摺 價格變動</b>\n\n"
-                f"{direction} <b>{change:,.0f} 元</b> ({change_pct:+.2f}%)\n\n"
-                f"📊 <b>目前價格</b>\n"
-                f"• 賣出：<b>{now_row['sell']:,} 元/公克</b>\n"
-                f"• 買入：<b>{now_row['buy']:,} 元/公克</b>\n"
-                f"• 時間：{now_row['time']}\n\n"
-                f"📊 <b>基準價格</b>\n"
-                f"• 賣出：{prev_row['sell']:,} 元/公克\n"
-                f"• 買入：{prev_row['buy']:,} 元/公克\n"
-                f"• 時間：{prev_row.get('time', 'N/A')}\n\n"
-                f"⏰ 時間：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
-                f"📉 閾值設定：±{threshold} 元"
-            )
-            self.alert.send_alert("gold_local", "價格變動", message)
-            print(f"  🔔 已發送告警：變動 {change} 元")
+            if log_format == "json":
+                print(json.dumps({
+                    "timestamp": datetime.now().isoformat(),
+                    "metal": "gold_local",
+                    "source": "taiwan_bank",
+                    "buy": now_row['buy'],
+                    "sell": now_row['sell'],
+                    "time": now_row['time'],
+                    "threshold": threshold,
+                    "change": change,
+                    "change_pct": round(change_pct, 2),
+                    "direction": "up" if now_row["sell"] > prev_row["sell"] else "down",
+                    "baseline_sell": prev_row['sell'],
+                    "baseline_buy": prev_row['buy'],
+                    "baseline_time": prev_row.get('time', 'N/A'),
+                    "alert": True,
+                    "alert_type": "price_change"
+                }, ensure_ascii=False))
+            else:
+                message = (
+                    f"🔔 <b>Gold Monitor Pro - 📊台銀黃金存摺 價格變動</b>\n\n"
+                    f"{direction} <b>{change:,.0f} 元</b> ({change_pct:+.2f}%)\n\n"
+                    f"📊 <b>目前價格</b>\n"
+                    f"• 賣出：<b>{now_row['sell']:,} 元/公克</b>\n"
+                    f"• 買入：<b>{now_row['buy']:,} 元/公克</b>\n"
+                    f"• 時間：{now_row['time']}\n\n"
+                    f"📊 <b>基準價格</b>\n"
+                    f"• 賣出：{prev_row['sell']:,} 元/公克\n"
+                    f"• 買入：{prev_row['buy']:,} 元/公克\n"
+                    f"• 時間：{prev_row.get('time', 'N/A')}\n\n"
+                    f"⏰ 時間：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
+                    f"📉 閾值設定：±{threshold} 元"
+                )
+                self.alert.send_alert("gold_local", "價格變動", message)
+                print(f"  🔔 已發送告警：變動 {change} 元")
         else:
-            print(f"  ✅ 變動 {change} 元（未達閾值 {threshold}）")
+            if log_format == "json":
+                print(json.dumps({
+                    "timestamp": datetime.now().isoformat(),
+                    "metal": "gold_local",
+                    "source": "taiwan_bank",
+                    "buy": now_row['buy'],
+                    "sell": now_row['sell'],
+                    "time": now_row['time'],
+                    "threshold": threshold,
+                    "change": change,
+                    "change_pct": round(change_pct, 2),
+                    "direction": "up" if now_row["sell"] > prev_row["sell"] else "down",
+                    "baseline_sell": prev_row['sell'],
+                    "baseline_buy": prev_row['buy'],
+                    "baseline_time": prev_row.get('time', 'N/A'),
+                    "alert": False
+                }, ensure_ascii=False))
+            else:
+                print(f"  ✅ 變動 {change} 元（未達閾值 {threshold}）")
 
         self._save_cache(now_row)
         return f"gold_local: {change}元" if change >= threshold else None
@@ -507,14 +653,26 @@ class GoldLocalMonitor:
 # ══════════════════════════════════════════════════════════════════════════
 # CLI
 # ══════════════════════════════════════════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════════════════
+# CLI
+# ═══════════════════════════════════════════════════════════════════════════
 
 def main():
     import argparse
     parser = argparse.ArgumentParser(description="📊台銀黃金存摺價格監控")
     parser.add_argument("--check", action="store_true", help="檢查價格變動")
+    parser.add_argument("--serve", action="store_true", help="啟動 HTTP 伺服器模式")
+    parser.add_argument("--port", type=int, default=8080, help="HTTP 伺服器埠號 (預設 8080)")
+    parser.add_argument("--log-format", choices=["text", "json"], default="text", help="日誌輸出格式")
     args = parser.parse_args()
 
     monitor = GoldLocalMonitor()
+
+    if args.serve:
+        # 啟動 HTTP 伺服器
+        from history_api import run_server
+        run_server("0.0.0.0", args.port)
+        return
 
     print(f"\n{'='*50}")
     print(f"📊 台銀黃金存摺價格監控")
@@ -522,7 +680,7 @@ def main():
     print(f"{'='*50}\n")
 
     if args.check:
-        monitor.check()
+        monitor.check(log_format=args.log_format)
     else:
         parser.print_help()
 

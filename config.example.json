@@ -10,6 +10,19 @@
       "enabled": false,
       "bot_token": "<your-bot-token>",
       "chat_id": "<your-chat-id>"
+    },
+    "discord": {
+      "enabled": false,
+      "webhook_url": "<your-discord-webhook-url>"
+    },
+    "email": {
+      "enabled": false,
+      "smtp_host": "smtp.gmail.com",
+      "smtp_port": 587,
+      "username": "<your-email>",
+      "password": "<your-app-password>",
+      "from": "<from-email>",
+      "to": "<to-email>"
     }
   },
   "alpha_vantage": {
