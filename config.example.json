@@ -1,0 +1,23 @@
+{
+  "thresholds": {
+    "gold_local": 30,
+    "gold_intl": 25,
+    "silver_intl": 20,
+    "platinum_intl": 15
+  },
+  "channels": {
+    "telegram": {
+      "enabled": false,
+      "bot_token": "<your-bot-token>",
+      "chat_id": "<your-chat-id>"
+    }
+  },
+  "alpha_vantage": {
+    "api_key": "<your-alpha-vantage-api-key>",
+    "enabled": true
+  },
+  "yahoo_finance": {
+    "enabled": true,
+    "fallback_to_alpha_vantage": true
+  }
+}
