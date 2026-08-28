@@ -1,7 +1,7 @@
 # Gold Monitor Pro v4 - Makefile
 # 使用方式: make <target> 或 make help 查看所有指令
 
-.PHONY: help test test-local test-intl test-verbose serve serve-local serve-intl serve-history check check-json lint format clean install
+.PHONY: help test test-local test-intl test-verbose serve serve-local serve-intl serve-history check check-json lint format clean install install-scheduler uninstall-scheduler
 
 default: help
 
@@ -142,6 +142,17 @@ install-dev: install ## 安裝開發依賴 (含測試工具)
 	pip3 install -q pytest pytest-asyncio
 	echo "✅ 開發依賴安裝完成"
 
+
+##@ Scheduler
+install-scheduler: ## 安裝 macOS launchd 自動排程 (local/intl/history)
+	./scripts/install_scheduler.sh
+
+uninstall-scheduler: ## 移除 launchd 自動排程
+	launchctl unload $(HOME)/Library/LaunchAgents/com.goldmonitor.local.plist 2>/dev/null || true
+	launchctl unload $(HOME)/Library/LaunchAgents/com.goldmonitor.intl.plist 2>/dev/null || true
+	launchctl unload $(HOME)/Library/LaunchAgents/com.goldmonitor.history.plist 2>/dev/null || true
+	rm -f $(HOME)/Library/LaunchAgents/com.goldmonitor.local.plist $(HOME)/Library/LaunchAgents/com.goldmonitor.intl.plist $(HOME)/Library/LaunchAgents/com.goldmonitor.history.plist
+	echo "已移除自動排程"
 ##@ Maintenance
 clean: stop-all cache-clean ## 停止伺服器並清除快取
 	find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
