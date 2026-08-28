@@ -460,21 +460,6 @@ gold-monitor-pro/
 
 ---
 
-## Contributing
-
-1. Fork 專案
-2. 建立 feature branch
-3. 修改並通過所有測試
-4. 發起 Pull Request
-
----
-
-## License
-
-Apache License 2.0 — 見專案根目錄 `LICENSE` 檔案。
-
----
-
 ## Documentation
 
 - 規格書：`../ai-tasks/gold-monitor-pro/spec.md`
@@ -485,3 +470,39 @@ Apache License 2.0 — 見專案根目錄 `LICENSE` 檔案。
 
 > README 產生時間：2026-08-28  
 > 依據：source code (gold_local_monitor.py, gold_intl_monitor.py)、spec.md、config.json、tests/ 測試結果
+
+---
+## License
+
+本專案採用 **Apache License 2.0** 授權。
+
+- 完整授權條款見 [`LICENSE`](LICENSE)（專案根目錄）
+- Apache-2.0 官方條款：<https://www.apache.org/licenses/LICENSE-2.0>
+- 版權與貢獻者資訊以 LICENSE 檔案為準
+
+> 本專案為研究/模擬用途，授權條款不構成任何投資建議或保證；
+> 使用/修改/再散佈前請詳閱 LICENSE 全文。
+
+本專案僅供個人量化研究與教育用途。資料來源（FinMind、TWSE、TPEX）之使用請遵守各平台之服務條款。
+
+Proprietary - All rights reserved.
+
+---
+
+## Contributing
+
+1. Fork 專案
+2. 建立 feature branch
+3. 修改並通過所有測試
+4. 發起 Pull Request
+
+---
+
+## 貢獻指南
+
+歡迎提交 Issue 和 Pull Request。
+
+## 聯繫方式
+
+如有問題或建議，請創建 Issue。
+
