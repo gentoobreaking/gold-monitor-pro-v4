@@ -20,6 +20,7 @@ from gold_intl_monitor import CACHE_DIR, _intl_cache_file
 HISTORY_CACHE_FILE = os.path.join(CACHE_DIR, "gold_monitor_history.json")
 DEFAULT_HISTORY_DAYS = 7
 INTL_METALS = ["gold", "silver", "platinum"]
+DASHBOARD_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")
 
 
 class HistoryAPIHandler(BaseHTTPRequestHandler):
@@ -29,6 +30,11 @@ class HistoryAPIHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         query = parse_qs(parsed.query)
+
+        # 儀表板首頁 (T015)
+        if path == "/" or path == "/index.html":
+            self.send_static_file(DASHBOARD_FILE, "text/html; charset=utf-8")
+            return
 
         # CORS headers
         self.send_response(200)
@@ -48,6 +54,24 @@ class HistoryAPIHandler(BaseHTTPRequestHandler):
             self.handle_history(metal, days)
         else:
             self.send_error(404, "Not Found")
+
+    def send_static_file(self, file_path: str, content_type: str):
+        """Serve a small static file (used by the dashboard route)."""
+        try:
+            with open(file_path, "rb") as f:
+                body = f.read()
+        except OSError:
+            self.send_response(404)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            self.wfile.write(b"Not Found")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
 
     def handle_health(self):
         """Health check endpoint"""
