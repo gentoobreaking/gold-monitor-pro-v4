@@ -489,16 +489,12 @@ Proprietary - All rights reserved.
 
 ---
 
-## Contributing
+## 貢獻指南
 
 1. Fork 專案
 2. 建立 feature branch
 3. 修改並通過所有測試
 4. 發起 Pull Request
-
----
-
-## 貢獻指南
 
 歡迎提交 Issue 和 Pull Request。
 
