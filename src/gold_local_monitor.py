@@ -129,6 +129,8 @@ class AlertManager:
             print("❌ Telegram 配置不完整", file=sys.stderr)
             return False
         try:
+            if len(message) > 4096:
+                message = message[:4089] + "...(略)"
             url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
             data = urllib.parse.urlencode({
                 "chat_id": chat_id, "text": message, "parse_mode": "HTML"
@@ -153,9 +155,9 @@ class AlertManager:
         try:
             # 移除 HTML 標籤，Discord 使用 markdown
             clean_msg = message.replace("<b>", "**").replace("</b>", "**").replace("<br>", "\n").replace("\n\n", "\n")
-            data = json.dumps({"content": clean_msg}).encode()
-            req = urllib.request.Request(webhook_url, data=data, headers={"Content-Type": "application/json"})
-            urllib.request.urlopen(req)
+            if len(clean_msg) > 2000:
+                clean_msg = clean_msg[:1993] + "...(已截斷)"
+            data = json.dumps({"content": clean_msg, "username": "Gold Monitor"}, ensure_ascii=False).encode()
             return True
         except Exception as e:
             print(f"❌ Discord 發送失敗: {e}", file=sys.stderr)
@@ -182,14 +184,14 @@ class AlertManager:
             from email.mime.text import MIMEText
             from email.mime.multipart import MIMEMultipart
 
-            msg = MIMEMultipart()
+            msg = MIMEMultipart("alternative")
             msg["From"] = from_addr
             msg["To"] = to_addr
             msg["Subject"] = subject
-            # 移除 HTML 標籤轉為純文字
             clean_msg = message.replace("<b>", "").replace("</b>", "").replace("<br>", "\n").replace("\n\n", "\n")
+            html_msg = f'<html><body><pre style="font-family:monospace">{message}\n</pre></body></html>'
             msg.attach(MIMEText(clean_msg, "plain", "utf-8"))
-
+            msg.attach(MIMEText(html_msg, "html", "utf-8"))
             with smtplib.SMTP(smtp_host, smtp_port) as server:
                 server.starttls()
                 server.login(username, password)
@@ -200,8 +202,15 @@ class AlertManager:
             return False
 
     def send_alert(self, monitor_id: str, alert_type: str, message: str):
+        # 資料異常 / 基準取得失敗視為警告，與價格 alert 區分顯示
+        is_warning = alert_type in ("資料異常", "基準取得失敗")
+        emoji = "⚠️" if is_warning else "🔔"
+        label = "WARNING" if is_warning else "ALERT"
+        subject = (f"[Gold Monitor 警告] {monitor_id}: {alert_type}"
+                   if is_warning else f"[Gold Monitor] {monitor_id}: {alert_type}")
+        summary = "（僅警告，未觸發價格 alert）" if is_warning else ""
         print(f"\n{'='*50}")
-        print(f"🔔 ALERT [{monitor_id}] {alert_type}")
+        print(f"{emoji} {label} [{monitor_id}] {alert_type}{summary}")
         print(f"{'='*50}")
         print(message)
         print(f"{'='*50}\n")
@@ -212,7 +221,7 @@ class AlertManager:
         if self.config.is_channel_enabled("discord"):
             self.send_discord(message)
         if self.config.is_channel_enabled("email"):
-            self.send_email(f"[Gold Monitor] {monitor_id}: {alert_type}", message)
+            self.send_email(subject, message)
 
 # ══════════════════════════════════════════════════════════════════════════
 # 快取工具
@@ -460,8 +469,8 @@ class GoldLocalMonitor:
         print(f"  🔍 交叉驗證：台銀 sell={bot_sell} vs 玉山 sell={esun_sell}（差 {diff} 元）")
         if diff > self.CROSS_VALIDATE_THRESHOLD:
             message = (
-                f"⚠️ <b>Gold Monitor Pro - 資料異常</b>\n\n"
-                f"📊 台銀黃金存摺資料可疑\n\n"
+                f"⚠️ <b>Gold Monitor Pro - 資料異常</b>\n"
+                f"<b>⚠️ 此為資料異常警告，未觸發價格 alert，請確認官網報價。</b>\n\n"
                 f"• 台銀：sell={bot_sell:,}（{bot_price.get('time', 'N/A')}）\n"
                 f"• 玉山：sell={esun_sell:,}\n"
                 f"• 差值：{diff} 元\n\n"
@@ -601,7 +610,7 @@ class GoldLocalMonitor:
             else:
                 message = (
                     f"🔔 <b>Gold Monitor Pro - 📊台銀黃金存摺 價格變動</b>\n\n"
-                    f"{direction} <b>{change:,.0f} 元</b> ({change_pct:+.2f}%)\n\n"
+                    f"{'↑' if direction == 'up' else '↓'} <b>{change:,.0f} 元</b> ({change_pct:+.2f}%)\n\n"
                     f"📊 <b>目前價格</b>\n"
                     f"• 賣出：<b>{now_row['sell']:,} 元/公克</b>\n"
                     f"• 買入：<b>{now_row['buy']:,} 元/公克</b>\n"

@@ -132,6 +132,8 @@ class AlertManager:
         if not bot_token or not chat_id:
             return False
         try:
+            if len(message) > 4096:
+                message = message[:4089] + "...(略)"
             url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
             data = urllib.parse.urlencode({
                 "chat_id": chat_id, "text": message, "parse_mode": "HTML"
@@ -155,7 +157,9 @@ class AlertManager:
             return False
         try:
             clean_msg = message.replace("<b>", "**").replace("</b>", "**").replace("<br>", "\n").replace("\n\n", "\n")
-            data = json.dumps({"content": clean_msg}).encode()
+            if len(clean_msg) > 2000:
+                clean_msg = clean_msg[:1993] + "...(已截斷)"
+            data = json.dumps({"content": clean_msg, "username": "Gold Monitor"}, ensure_ascii=False).encode()
             req = urllib.request.Request(webhook_url, data=data, headers={"Content-Type": "application/json"})
             urllib.request.urlopen(req)
             return True
@@ -182,14 +186,14 @@ class AlertManager:
         try:
             import smtplib
             from email.mime.text import MIMEText
-            from email.mime.multipart import MIMEMultipart
-
-            msg = MIMEMultipart()
+            msg = MIMEMultipart("alternative")
             msg["From"] = from_addr
             msg["To"] = to_addr
             msg["Subject"] = subject
             clean_msg = message.replace("<b>", "").replace("</b>", "").replace("<br>", "\n").replace("\n\n", "\n")
+            html_msg = f'<html><body><pre style="font-family:monospace">{message}\n</pre></body></html>'
             msg.attach(MIMEText(clean_msg, "plain", "utf-8"))
+            msg.attach(MIMEText(html_msg, "html", "utf-8"))
 
             with smtplib.SMTP(smtp_host, smtp_port) as server:
                 server.starttls()
